@@ -1,0 +1,35 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout
+  title="Why shared infra · ACME Blog"
+  description="Shared infrastructure without giving up per-app independence."
+>
+  <h1>Why one auth system and one database for many apps</h1>
+  <p class="muted">A note from the template.</p>
+
+  <p>
+    Shipping several products as isolated silos is simple at first and painful later:
+    every product grows its own login, its own database, its own migrations — and a
+    user can never move between them without signing in again.
+  </p>
+
+  <p>The monorepo this blog lives in takes the other path:</p>
+
+  <ul>
+    <li><strong>One identity.</strong> Sign in once; you are authenticated in every app (SSO via a shared, host-scoped cookie).</li>
+    <li><strong>One data plane.</strong> Every app reads and writes the same GraphQL API over the same Postgres.</li>
+    <li><strong>One schema source.</strong> All DDL lives in idempotent migrations.</li>
+    <li><strong>One tenancy model.</strong> An org + per-app role maps onto row-level GraphQL permissions.</li>
+  </ul>
+
+  <p>
+    …and yet each app keeps its own Dockerfile and image, and can be built, run, and
+    deployed entirely alone. This site is the proof at the extreme: it is not even in
+    the workspace — just a folder, its own <code>package.json</code>, and a static
+    build.
+  </p>
+
+  <p><a href="/">← Back</a></p>
+</Layout>

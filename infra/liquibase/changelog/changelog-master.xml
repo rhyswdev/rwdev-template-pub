@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Liquibase owns ALL DDL for the shared app database. Each changeset uses
+  `IF NOT EXISTS`, so `liquibase update` is idempotent and re-run safe — running
+  the migrate container again is always a no-op.
+-->
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <include file="000-schema.xml" relativeToChangelogFile="true" />
+  <include file="001-auth.xml" relativeToChangelogFile="true" />
+  <include file="002-tenancy.xml" relativeToChangelogFile="true" />
+  <include file="003-tasks.xml" relativeToChangelogFile="true" />
+</databaseChangeLog>

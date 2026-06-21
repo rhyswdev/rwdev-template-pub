@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Multi-tenancy: organizations, memberships, and PER-APP roles. app_role.app is
+  the app name (portal/tasks/dashboard), so the same user can hold different
+  roles in different apps. These map onto the Hasura x-hasura-org-id /
+  x-hasura-default-role claims.
+-->
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <changeSet id="002-organization" author="acme">
+    <sql><![CDATA[
+      CREATE TABLE IF NOT EXISTS app.organization (
+        id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        name       text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+    ]]></sql>
+  </changeSet>
+
+  <changeSet id="002-membership" author="acme">
+    <sql><![CDATA[
+      CREATE TABLE IF NOT EXISTS app.membership (
+        id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id         text NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        organization_id uuid NOT NULL REFERENCES app.organization(id) ON DELETE CASCADE,
+        created_at      timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (user_id, organization_id)
+      );
+      CREATE INDEX IF NOT EXISTS membership_org_idx ON app.membership(organization_id);
+    ]]></sql>
+  </changeSet>
+
+  <changeSet id="002-app-role" author="acme">
+    <sql><![CDATA[
+      CREATE TABLE IF NOT EXISTS app.app_role (
+        id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id         text NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        organization_id uuid NOT NULL REFERENCES app.organization(id) ON DELETE CASCADE,
+        app             text NOT NULL,
+        role            text NOT NULL DEFAULT 'viewer'
+                          CHECK (role IN ('owner', 'member', 'viewer')),
+        created_at      timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (user_id, organization_id, app)
+      );
+      CREATE INDEX IF NOT EXISTS app_role_lookup_idx
+        ON app.app_role(user_id, organization_id, app);
+    ]]></sql>
+  </changeSet>
+</databaseChangeLog>

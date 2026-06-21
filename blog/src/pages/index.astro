@@ -1,0 +1,30 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const posts = [
+  {
+    href: '/posts/why-shared-infra',
+    title: 'Why one auth system and one database for many apps',
+    blurb: 'The trade-off behind the monorepo: shared infrastructure without giving up per-app independence.',
+  },
+];
+---
+
+<Layout title="ACME Blog">
+  <h1>ACME Blog</h1>
+  <p class="muted">
+    A static Astro site that lives in the same repository as the apps but ships
+    completely on its own — its own dependencies, its own build, no backend.
+  </p>
+
+  {
+    posts.map((post) => (
+      <a href={post.href} style="text-decoration: none; color: inherit;">
+        <div class="card">
+          <strong>{post.title}</strong>
+          <p class="muted" style="margin: 0.5rem 0 0;">{post.blurb}</p>
+        </div>
+      </a>
+    ))
+  }
+</Layout>

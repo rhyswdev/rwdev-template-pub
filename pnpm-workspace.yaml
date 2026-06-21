@@ -1,0 +1,5 @@
+# pnpm workspaces. The static blog under ./blog is intentionally OUTSIDE the
+# workspace — it ships fully independently (its own deps, its own build).
+packages:
+  - "apps/*"
+  - "packages/*"

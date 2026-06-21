@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Tasks app's single feature table. Exposed via Hasura, row-scoped by org. -->
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <changeSet id="003-task" author="acme">
+    <sql><![CDATA[
+      CREATE TABLE IF NOT EXISTS app.task (
+        id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        organization_id uuid NOT NULL REFERENCES app.organization(id) ON DELETE CASCADE,
+        title           text NOT NULL,
+        status          text NOT NULL DEFAULT 'todo'
+                          CHECK (status IN ('todo', 'doing', 'done')),
+        created_by      text REFERENCES public.users(id) ON DELETE SET NULL,
+        created_at      timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS task_org_idx ON app.task(organization_id);
+    ]]></sql>
+  </changeSet>
+</databaseChangeLog>

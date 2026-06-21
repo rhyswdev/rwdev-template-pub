@@ -1,0 +1,10 @@
+{
+  "extends": "@acme/config/react-library",
+  "compilerOptions": {
+    "types": ["node", "react", "react-dom"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "preserve"
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

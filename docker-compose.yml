@@ -1,0 +1,149 @@
+# =============================================================================
+#  Backend stack: the shared Postgres, Liquibase migrations, the auth issuer
+#  (portal), Hasura, and the one-shot metadata applier.
+#
+#  Startup ordering is enforced by healthchecks + completion gates:
+#     postgres (healthy) → migrate (completed) → portal (healthy)
+#                        → hasura (healthy) → hasura-init (completed)
+#
+#  The frontend apps (tasks, dashboard) are NOT here — they run as their own
+#  containers via ./apps.sh. Everything shares the external `acme_net` network,
+#  so services find each other by DNS (e.g. the JWKS at http://portal:3000).
+#
+#  Prereq (once):  docker network create acme_net
+# =============================================================================
+name: acme-backend
+
+networks:
+  acme_net:
+    external: true
+    name: acme_net
+
+volumes:
+  pgdata:
+
+services:
+  # ── The ONE shared database server ─────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: acme-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-acme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-acme_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      HASURA_METADATA_DB: ${HASURA_METADATA_DB:-hasura_metadata}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/db/init:/docker-entrypoint-initdb.d:ro
+    networks: [acme_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-acme} -d ${POSTGRES_DB:-appdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # ── Liquibase owns ALL DDL (idempotent, re-run safe) ───────────────────────
+  migrate:
+    image: liquibase/liquibase:4.31-alpine
+    container_name: acme-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./infra/liquibase/changelog:/liquibase/changelog:ro
+    networks: [acme_net]
+    command:
+      - --search-path=/liquibase/changelog
+      - --changelog-file=changelog-master.xml
+      - --url=jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
+      - --username=${POSTGRES_USER:-acme}
+      - --password=${POSTGRES_PASSWORD:-acme_dev_password}
+      - update
+
+  # ── Canonical auth issuer (serves the JWKS Hasura validates) ───────────────
+  portal:
+    build:
+      context: .
+      dockerfile: apps/portal/Dockerfile
+    image: acme-portal
+    container_name: acme-portal
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      APP_DATABASE_URL: postgres://${POSTGRES_USER:-acme}:${POSTGRES_PASSWORD:-acme_dev_password}@postgres:5432/${POSTGRES_DB:-appdb}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-insecure-secret-change-me-min-32-chars}
+      AUTH_ISSUER_URL: ${AUTH_ISSUER_URL:-http://localhost:3000}
+      JWT_KID: ${JWT_KID:-acme-dev-key}
+      JWT_PRIVATE_JWK_B64: ${JWT_PRIVATE_JWK_B64:-}
+      JWT_PUBLIC_JWK_B64: ${JWT_PUBLIC_JWK_B64:-}
+      NEXT_PUBLIC_PORTAL_URL: ${NEXT_PUBLIC_PORTAL_URL:-http://localhost:3000}
+      NEXT_PUBLIC_TASKS_URL: ${NEXT_PUBLIC_TASKS_URL:-http://localhost:3001}
+      NEXT_PUBLIC_DASHBOARD_URL: ${NEXT_PUBLIC_DASHBOARD_URL:-http://localhost:3002}
+    ports:
+      - "3000:3000"
+    networks: [acme_net]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+
+  # ── Shared GraphQL over the shared DB, JWT mode against the portal JWKS ─────
+  hasura:
+    image: hasura/graphql-engine:v2.42.0
+    container_name: acme-hasura
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      portal:
+        condition: service_healthy
+    environment:
+      HASURA_GRAPHQL_DATABASE_URL: postgres://${POSTGRES_USER:-acme}:${POSTGRES_PASSWORD:-acme_dev_password}@postgres:5432/${POSTGRES_DB:-appdb}
+      HASURA_GRAPHQL_METADATA_DATABASE_URL: postgres://${POSTGRES_USER:-acme}:${POSTGRES_PASSWORD:-acme_dev_password}@postgres:5432/${HASURA_METADATA_DB:-hasura_metadata}
+      HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_GRAPHQL_ADMIN_SECRET:-dev_admin_secret}
+      HASURA_GRAPHQL_ENABLE_CONSOLE: "true"
+      HASURA_GRAPHQL_DEV_MODE: "true"
+      HASURA_GRAPHQL_JWT_SECRET: '{"jwk_url":"http://portal:3000/api/auth/jwks","claims_namespace":"${HASURA_JWT_CLAIMS_NAMESPACE:-https://hasura.io/jwt/claims}"}'
+    ports:
+      - "8080:8080"
+    networks: [acme_net]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ── One-shot: apply Hasura metadata (track tables + permissions) ───────────
+  hasura-init:
+    image: curlimages/curl:8.11.1
+    container_name: acme-hasura-init
+    restart: "no"
+    depends_on:
+      hasura:
+        condition: service_healthy
+    environment:
+      HASURA_INTERNAL_URL: http://hasura:8080
+      HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_GRAPHQL_ADMIN_SECRET:-dev_admin_secret}
+    volumes:
+      - ./infra/hasura:/hasura:ro
+    networks: [acme_net]
+    entrypoint: ["sh", "/hasura/apply-metadata.sh"]
